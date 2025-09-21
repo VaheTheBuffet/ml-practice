@@ -1,0 +1,4 @@
+#+begin_src jupyter-python :session py
+  print("hello world")
+  !python --version
+#+end_src

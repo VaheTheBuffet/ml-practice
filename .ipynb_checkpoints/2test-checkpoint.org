@@ -1,0 +1,340 @@
+# -*- coding: utf-8; -*-
+
+#+begin_src jupyter-python :session py
+  import torch
+  import matplotlib.pyplot as plt
+  import torch.nn.functional as F
+#+end_src
+
+#+RESULTS:
+
+
+These are the names
+#+begin_src jupyter-python :session py
+  file = open("./makemore/names.txt", 'r')
+  words = file.read().split()
+#+end_src
+
+#+RESULTS:
+
+These are encoding and decoding functions
+#+begin_src jupyter-python :session py
+  def stoi(s):
+      if s == '.': return 0
+      return ord(s) - ord('a') + 1
+
+  def itos(i):
+      if i == 0: return '.'
+      return chr(i + ord('a') - 1)
+#+end_src
+
+#+RESULTS:
+
+#+begin_src jupyter-python :session py
+  def build_set(words, context_size = 3):
+      X, Y = [], []
+      for word in words:
+          context = [0] * context_size
+
+          for c in word + '.':
+              X.append(context)
+              Y.append(stoi(c))
+
+              context = context[1:] + [stoi(c)]
+
+      return torch.tensor(X), torch.tensor(Y)
+
+  context_size = 3
+  vocab_size = 27
+
+  import random
+  random.seed(42)
+  random.shuffle(words)
+  n1 = int(0.8 * len(words))
+  n2 = int(0.9 * len(words))
+  Xtr, Ytr = build_set(words[:n1], context_size)
+  Xdev, Ydev = build_set(words[n1:n2], context_size)
+  Xte, Yte = build_set(words[n2:], context_size)
+
+  print(len(Xtr), len(Xdev), len(Xte))
+#+end_src
+
+#+RESULTS:
+: 182625 22655 22866
+
+HYPERPARAMETERS
+#+begin_src jupyter-python :session py
+  n_emb = 10 #dimension of embedding vectors
+  n_hidden = 200 # the number of neurons in the hidden layer
+
+
+  g = torch.Generator().manual_seed(2147483647)
+  C = torch.randn((vocab_size, n_emb))
+
+  W1 = torch.randn((context_size * n_emb, n_hidden), generator = g) * (5/3)/((n_emb * context_size)**0.5)
+  b1 = torch.randn(n_hidden, generator = g) * 0.01
+  W2 = torch.randn((n_hidden, vocab_size), generator = g) * 0.01
+  b2 = torch.randn(vocab_size, generator = g) * 0
+  parameters = [C, W1, b1, W2, b2]
+  print(sum(p.nelement() for p in parameters))
+  for p in parameters: p.requires_grad = True
+#+end_src
+
+#+RESULTS:
+: 11897
+
+backward pass
+#+begin_src jupyter-python :session py
+  batch_size = 32
+  n_steps = 200000
+  half_n_steps = n_steps / 2
+  lossi = []
+
+  for i in range(100):
+
+      #minibatch construct
+      ix = torch.randint(0, Xtr.shape[0], (batch_size, ))
+      
+
+      #forward pass
+      emb = C[Xtr[ix]]
+      Y = Ytr[ix]
+      hpreact = emb.view(emb.shape[0], -1) @ W1 + b1
+      hpreact **= 2
+      #hpreact -= hpreact.mean(0, keepdims = True)
+      #hpreact = hpreact / hpreact.std(0, keepdims = True)
+      
+
+      h = torch.tanh(hpreact)
+      logits = h @ W2 + b2
+
+      loss = F.cross_entropy(logits, Y)
+
+      #backward pass
+      for p in parameters: p.grad = None
+      loss.backward()
+      lr = 0.1 if i < half_n_steps else 0.01
+      for p in parameters:
+          p.data -= lr * p.grad
+
+      lossi.append(loss.item())
+#+end_src
+
+#+RESULTS:
+:RESULTS:
+# [goto error]
+: [0;31m---------------------------------------------------------------------------[0m
+: [0;31mTypeError[0m                                 Traceback (most recent call last)
+: Cell [0;32mIn[47], line 18[0m
+: [1;32m     16[0m f [38;5;241m=[39m hpreact[38;5;241m.[39mclone()
+: [1;32m     17[0m f3 [38;5;241m=[39m hpreact[38;5;241m.[39mclone()
+: [0;32m---> 18[0m [38;5;28;01massert[39;00m([43mf[49m[38;5;241;43m.[39;49m[43mgrad_fn[49m[43m([49m[38;5;241;43m5[39;49m[43m)[49m [38;5;241m==[39m f3[38;5;241m.[39mgrad_fn([38;5;241m5[39m))
+: [1;32m     19[0m hpreact [38;5;241m*[39m[38;5;241m*[39m[38;5;241m=[39m [38;5;241m2[39m
+: [1;32m     20[0m f2 [38;5;241m=[39m hpreact[38;5;241m.[39mclone()
+: 
+: [0;31mTypeError[0m: argument 0 is not a Variable
+:END:
+
+#+begin_src jupyter-python :session py
+  plt.plot(lossi);
+#+end_src
+
+#+RESULTS:
+[[file:./.ob-jupyter/3b8292a91ffc0ca435ed8ef526ec87a678f86564.png]]
+
+#+begin_src jupyter-python :session py
+  emb = C[Xtr]
+  hpreact = emb.view(emb.shape[0], -1) @ W1 + b1
+  h = torch.tanh(hpreact)
+  logits = h @ W2 + b2
+
+  loss = F.cross_entropy(logits, Ytr)
+  plt.hist(hpreact.view(-1).data, 100, density=True);
+  print(loss.item());
+
+#+end_src
+
+#+RESULTS:
+:RESULTS:
+: 5.994318962097168
+[[file:./.ob-jupyter/b427a5429e5d687f1ded74ebe4ead77318aa8a6c.png]]
+:END:
+
+#+begin_src jupyter-python :session py
+    emb = C[Xdev]
+    h = torch.tanh(emb.view(-1, 30) @ W1 + b1)
+    logits = h @ W2 + b2
+
+    loss = F.cross_entropy(logits, Ydev)
+    print(loss.item())
+#+end_src
+
+#+RESULTS:
+: 2.101574659347534
+
+#+begin_src jupyter-python :session py
+    emb = C[Xte]
+    h = torch.tanh(emb.view(-1, 30) @ W1 + b1)
+    logits = h @ W2 + b2
+
+    loss = F.cross_entropy(logits, Yte)
+    print(loss.item())
+#+end_src
+
+#+RESULTS:
+: 2.1016690731048584
+
+#+begin_src jupyter-python :session py
+  plt.figure(figsize=(8,8))
+  plt.scatter(C[:,0].data, C[:,1].data, s=200)
+  for i in range(C.shape[0]):
+      plt.text(C[i,0].item(), C[i,1].item(), itos(i), ha="center", va="center", color="white")
+  plt.grid("minor")
+#+end_src
+
+#+RESULTS:
+[[file:./.ob-jupyter/230dcabbc8dcd7a0f91c41d41a41530be166b0f0.png]]
+
+
+SAMPLING
+
+#+begin_src jupyter-python :session py
+  for _ in range(100):
+      name = [0, 0, 0] 
+      while True:
+          emb = C[name[-3:]]
+          h = torch.tanh(emb.view(1, -1) @ W1 + b1)
+          logit = h @ W2 + b2
+          probs = F.softmax(logit, dim=1)
+          ix = torch.multinomial(probs, num_samples=1).item()
+          name.append(ix)
+          if ix == 0: break
+      name = name[4:-1]
+      name = ''.join(itos(c) for c in name)
+      print(name)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+  erly
+  ej
+  anventis
+  arith
+  aed
+  evantemaya
+  ae
+  ockspyna
+  orderion
+  aimen
+  eigh
+  bpony
+  ra
+  ven
+  uci
+  oed
+  ashi
+  ylina
+  osia
+  af
+  mric
+  roseldie
+  ebellysen
+  ean
+  uv
+  rizer
+  ni
+  dyn
+  ilyn
+  ion
+  amnaren
+  asou
+  akeena
+  eek
+  zon
+  hiah
+  oi
+  auliana
+  oveah
+  stlynnaliyah
+  ackhyan
+  uhqya
+  nedio
+  zarizee
+  vero
+  ai
+  lcinsleid
+  edeent
+  shton
+  vionarun
+  azir
+  alryza
+  ndriah
+  yza
+  mandri
+  azina
+  hlyn
+  innohingsa
+  alerila
+  alyline
+  hamzier
+  hayaslin
+  ahimbertum
+  aree
+  mma
+  iah
+  ulurith
+  ati
+  aji
+  hrig
+  erletter
+  thel
+  eo
+  asia
+  rnere
+  aeh
+  ll
+  awan
+  am
+  hlamilyyann
+  arkannalilizen
+  avienavis
+  li
+  avis
+  uca
+  amarton
+  raylor
+  eriahmeen
+  bdulma
+  umaizicha
+  ylanjameryn
+  amir
+  ez
+  arin
+  ldah
+  he
+  igh
+  llah
+  ynne
+  ora
+#+end_example
+
+
+#+begin_src jupyter-python :session py
+  a = torch.tensor(5).float()
+  a2 = torch.tensor(5).float()
+  a.requires_grad = True
+
+  b = a + a2
+  b *= b
+ 
+  c = b * 1
+
+  #c.backward()
+
+  print(b.grad_fn)
+#+end_src
+
+#+RESULTS:
+: <MulBackward0 object at 0x7cac32160d60>
+
+
